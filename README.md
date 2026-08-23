@@ -117,24 +117,33 @@ If YouTube shows:
 Sign in to confirm you're not a bot
 ```
 
-export cookies from a browser where the video can play.
+create a `youtube.com_cookies.txt` file from a browser where the video can play.
 
-Recommended extension:
+### How to create `youtube.com_cookies.txt`
 
-- Chrome: Get cookies.txt LOCALLY
-- Edge: Get cookies.txt LOCALLY
-
-Steps:
-
-1. Open `https://www.youtube.com`.
-2. Log in with an account that can play the target video.
-3. Confirm the avatar appears at the top-right.
-4. Export cookies in Netscape format.
-5. Save the file as:
+1. Install **Get cookies.txt CLEAN**.
+   - Chrome: https://chromewebstore.google.com/detail/get-cookiestxt-clean/ahmnmhfbokciafffnknlekllgcnafnie
+   - Edge: search `Get cookies.txt CLEAN` in Edge Add-ons, or use any extension that exports Netscape-format cookies.
+2. Open `https://www.youtube.com` in the same browser.
+3. Log in with an account that can play the target video.
+4. Open the target video and confirm it plays normally.
+5. Click the extension icon.
+6. Choose **Export** / **Export all cookies**.
+7. Save or rename the exported file to:
 
 ```text
 youtube.com_cookies.txt
 ```
+
+8. Put the file in the project root, next to `main.py`:
+
+```text
+youtube_4k8k_downloader/
+  main.py
+  youtube.com_cookies.txt
+```
+
+The script detects this file automatically and switches to `yt-dlp`.
 
 Equivalent yt-dlp command:
 
@@ -153,7 +162,8 @@ Cookie file should contain entries like:
 
 - Do not commit `youtube.com_cookies.txt`.
 - Cookies are account session credentials. Keep them private.
-- Avoid using your main Google account on dirty public VPN/proxy IPs.
+- Use a secondary Google account for downloading when possible.
+- Avoid using your main Google account on dirty public VPN/proxy IPs; it may trigger account security checks or restrictions.
 - If one account cannot play a video in browser, its cookie cannot download that video.
 - Cookies may expire or be invalidated; re-export when failures return.
 - Public VPN / shared proxy IPs may still be blocked by YouTube.
