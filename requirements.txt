@@ -1,3 +1,4 @@
 pytubefix
 rich
 ffmpeg-python
+yt-dlp[default]

@@ -11,6 +11,14 @@ import subprocess
 import ffmpeg
 import datetime
 
+# Windows consoles may default to GBK; non-ASCII titles can break rich output.
+if sys.platform == 'win32':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
 console = Console()
 
 
@@ -35,7 +43,7 @@ def PrintRule(text):
 
 print('')
 console.print(
-    "[bold blue]YOUTUBE [green]4K/8K [#EE9427]Downloader")
+    "[bold blue]YOUTUBE [green]4K/8K [#EE9427]Downloader [white]v2.0.0")
 print('')
 
 # https://www.youtube.com/watch?v=tUjIwYeVlQc
@@ -45,10 +53,228 @@ if url_4k is None:
 
 url_8k = 'https://www.youtube.com/watch?v=6I5nor_880M'
 
+PROXY = 'http://192.168.1.244:7890'
+PROXY = 'http://127.0.0.1:7890'
+COOKIES_FILE = 'youtube.com_cookies.txt'
+
 proxies = {
-    # 'http': 'http://127.0.0.1:7890',
-    'https': 'http://127.0.0.1:7890'
+    # 'http': PROXY,
+    'https': PROXY
 }
+
+# BotGuard may call googleapis from a bundled Node.js process.
+# Python's proxies dict does not cover that, so set proxy environment variables too.
+os.environ.setdefault('HTTP_PROXY', PROXY)
+os.environ.setdefault('HTTPS_PROXY', PROXY)
+
+
+def format_size(fmt):
+    size = fmt.get('filesize') or fmt.get('filesize_approx') or 0
+    return round(size / 1024 / 1024, 2) if size else 0
+
+
+MP3_NORMAL_BITRATE = 128
+MP3_BEST_BITRATE = 320
+
+
+def estimate_mp3_size(duration, kbps):
+    return round(duration * kbps * 1000 / 8 / 1024 / 1024, 2) if duration else 0
+
+
+def download_with_ytdlp(url):
+    try:
+        import yt_dlp
+        from yt_dlp.utils import DownloadError
+    except ImportError:
+        PrintWarning("yt-dlp is not installed. Run: python -m pip install -r requirements.txt")
+        sys.exit(1)
+
+    current_dir = os.getcwd()
+    output_dir = os.path.join(current_dir, 'output')
+    os.makedirs(output_dir, exist_ok=True)
+
+    ydl_opts = {
+        'cookiefile': COOKIES_FILE,
+        'proxy': PROXY,
+        'quiet': True,
+        'no_warnings': True,
+        'outtmpl': os.path.join(output_dir, '%(title)s.%(ext)s'),
+        'merge_output_format': 'mp4',
+        'retries': 3,
+        'fragment_retries': 3,
+        'js_runtimes': {'node': {}},
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['default', '-tv_downgraded', 'web_embedded'],
+            },
+        },
+    }
+
+    PrintInfo(f"Using yt-dlp with cookies: {COOKIES_FILE}")
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except DownloadError as e:
+        msg = str(e)
+        PrintWarning("[X] yt-dlp failed to read video info.")
+        if "The page needs to be reloaded" in msg:
+            PrintInfo("Reason: YouTube returned a reload-required risk/session state.")
+            PrintInfo("Fix: open the video in browser with the same account and proxy, refresh it, confirm playback, then export youtube.com_cookies.txt again.")
+            PrintInfo("If browser playback works but the script still fails, use cookies from another playable account or upgrade yt-dlp: python -m pip install -U yt-dlp")
+        elif "Video unavailable" in msg:
+            PrintInfo("Reason: the cookie account cannot access this video, or the video is unavailable in the current region.")
+            PrintInfo("Fix: confirm the same account can play the video in browser, then export cookies again.")
+        elif "Sign in to confirm" in msg or "not a bot" in msg:
+            PrintInfo("Reason: YouTube still does not trust the current proxy/cookie session.")
+            PrintInfo("Fix: export fresh logged-in cookies, or change the proxy exit IP.")
+        else:
+            PrintInfo(msg.splitlines()[0])
+        sys.exit(1)
+
+    table = Table(show_header=True, header_style="bold magenta")
+    table.add_column("Title", style="magenta")
+    table.add_row(info.get('title') or 'Unknown')
+    console.print(table)
+
+    best_by_height = {}
+    for fmt in info.get('formats', []):
+        height = fmt.get('height')
+        if not height or fmt.get('vcodec') == 'none':
+            continue
+        old = best_by_height.get(height)
+        if old is None or (fmt.get('tbr') or 0) > (old.get('tbr') or 0):
+            best_by_height[height] = fmt
+
+    formats = [best_by_height[h] for h in sorted(best_by_height.keys(), reverse=True)]
+    formats = [f for f in formats if f.get('height') in [4320, 2160, 1440, 1080, 720, 480, 360]]
+
+    best_audio = None
+    for fmt in info.get('formats', []):
+        if fmt.get('vcodec') != 'none' or fmt.get('acodec') == 'none':
+            continue
+        if best_audio is None or (fmt.get('abr') or fmt.get('tbr') or 0) > (best_audio.get('abr') or best_audio.get('tbr') or 0):
+            best_audio = fmt
+
+    if not formats and not best_audio:
+        PrintWarning("No downloadable video or audio formats found.")
+        sys.exit(1)
+
+    resolution_defs = [
+        {"label": "8K", "resv": "4320p", "height": 4320},
+        {"label": "4K", "resv": "2160p", "height": 2160},
+        {"label": "2.5K", "resv": "1440p", "height": 1440},
+        {"label": "2K", "resv": "1080p", "height": 1080},
+        {"label": "1K", "resv": "720p", "height": 720},
+        {"label": "DV", "resv": "480p", "height": 480},
+        {"label": "CD", "resv": "360p", "height": 360},
+    ]
+    format_by_height = {fmt.get('height'): fmt for fmt in formats}
+
+    table = Table(show_header=True, header_style="bold magenta")
+    for item in resolution_defs:
+        table.add_column(f'{item["label"]}/{item["resv"]}')
+    if best_audio:
+        table.add_column("MP3")
+
+    status_row = []
+    for item in resolution_defs:
+        fmt = format_by_height.get(item["height"])
+        if fmt:
+            size = format_size(fmt)
+            status_row.append(f'✅ {size} MB' if size else '✅ unknown')
+        else:
+            status_row.append('❌')
+
+    download_options = []
+    for item in resolution_defs:
+        fmt = format_by_height.get(item["height"])
+        if fmt:
+            download_options.append({
+                "type": "video",
+                "label": item["label"],
+                "value": item["resv"].upper(),
+                "size": format_size(fmt),
+                "format": fmt,
+            })
+
+    if best_audio:
+        normal_size = estimate_mp3_size(info.get('duration'), MP3_NORMAL_BITRATE)
+        best_size = estimate_mp3_size(info.get('duration'), MP3_BEST_BITRATE)
+        status_row.append('✅')
+        download_options.append({
+            "type": "mp3",
+            "label": "MP3",
+            "value": f"{MP3_NORMAL_BITRATE}K",
+            "bitrate": MP3_NORMAL_BITRATE,
+            "size": normal_size,
+            "format": best_audio,
+        })
+        download_options.append({
+            "type": "mp3",
+            "label": "MP3",
+            "value": f"{MP3_BEST_BITRATE}K",
+            "bitrate": MP3_BEST_BITRATE,
+            "size": best_size,
+            "format": best_audio,
+        })
+
+    table.add_row(*status_row)
+    console.print(table)
+
+    PrintWarning("Select a item to download(default is first item):")
+    for i, item in enumerate(download_options, 1):
+        size = f'{item["size"]} MB' if item["size"] else 'unknown'
+        console.print(f'\t[blue]{i:>2}.  [green]{item["label"]:>5}  {item["value"]:>6}  {size:>10}')
+
+    index = input('Your chose: ')
+    valid_indexes = [str(i) for i in range(1, len(download_options) + 1)]
+    if index not in valid_indexes:
+        index = '1'
+        PrintWarning("Using first item.")
+
+    selected = download_options[int(index) - 1]
+    if selected["type"] == "mp3":
+        PrintRule(f'Downloading {selected["label"]} {selected["value"]} with yt-dlp ...')
+        ydl_opts['format'] = 'bestaudio/best'
+        ydl_opts['postprocessors'] = [{
+            'key': 'FFmpegExtractAudio',
+            'preferredcodec': 'mp3',
+            'preferredquality': str(selected["bitrate"]),
+        }]
+        ydl_opts['quiet'] = False
+        ydl_opts['no_warnings'] = False
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.download([url])
+        except DownloadError as e:
+            PrintWarning("[X] yt-dlp download failed.")
+            PrintInfo(str(e).splitlines()[0])
+            sys.exit(1)
+
+        PrintOK('All Done !!!')
+        sys.exit(0)
+
+    fmt = selected["format"]
+    format_id = fmt['format_id']
+    PrintRule(f'Downloading {selected["label"]}/{selected["value"]} with yt-dlp ...')
+
+    ydl_opts['format'] = f'{format_id}+bestaudio[ext=m4a]/bestaudio/best'
+    ydl_opts['quiet'] = False
+    ydl_opts['no_warnings'] = False
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            ydl.download([url])
+    except DownloadError as e:
+        PrintWarning("[X] yt-dlp download failed.")
+        PrintInfo(str(e).splitlines()[0])
+        sys.exit(1)
+
+    PrintOK('All Done !!!')
+    sys.exit(0)
+
+
+if os.path.exists(COOKIES_FILE):
+    download_with_ytdlp(url_4k)
 
 keys = [
     # "_monostate",
@@ -91,7 +317,30 @@ keys = [
 #     }
 # }
 
-yt = YouTube(url_4k, proxies=proxies, on_progress_callback=on_progress)
+# client='WEB': the default ANDROID_VR client is often flagged as bot traffic.
+# WEB uses the Innertube player API and pytubefix's built-in BotGuard to generate poToken.
+def fetch_youtube(url, retries=3):
+    last_status = None
+    for attempt in range(1, retries + 1):
+        kwargs = {
+            'proxies': proxies,
+            'on_progress_callback': on_progress,
+            'client': 'WEB',
+        }
+        yt = YouTube(url, **kwargs)
+        status = yt.vid_info.get('playabilityStatus', {})
+        last_status = status.get('status')
+        if 'videoDetails' in yt.vid_info and last_status == 'OK':
+            return yt
+        PrintWarning(f"Fetch attempt {attempt}/{retries} -> playability={last_status}, retrying...")
+        time.sleep(2)
+    reason = last_status or 'unknown (check network/proxy)'
+    PrintWarning(f"[X] Failed to fetch video info: {reason}")
+    PrintInfo("   Common cause: YouTube flagged the proxy IP, or BotGuard/Node did not use the proxy.")
+    PrintInfo("   Fix: change proxy IP, or verify HTTP_PROXY/HTTPS_PROXY are set correctly. See README.")
+    sys.exit(1)
+
+yt = fetch_youtube(url_4k)
 # yt = YouTube(url_8k, proxies=proxies, on_progress_callback=on_progress,
 #             use_po_token=True)
 

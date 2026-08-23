@@ -1,75 +1,206 @@
 
-# 🎬 Youtube 4K/8K downloader (2025)
+<img src="demo2.png" alt="Youtube 4K/8K downloader" />
 
+# Youtube 4K/8K Downloader
 
-<img src="demo.png" alt="Youtube 4K/8K downloader (2025)" />
+A simple Python downloader(Anti-bot detection) for YouTube 4K/8K video and high-quality MP3 audio. (2026)
 
-<br/>
-<br/>
+## Features
 
-A simple python script for downloading 4K/8K YOUTUBE video
+- 💖 Download YouTube video up to 4K/8K when available.
+- 😛 Download highest-quality audio as MP3.
+- 🌼 Proxy support.
+- 🤖 Cookie-based fallback for YouTube's latest bot checks （2026/08/23）.
+- 🤏 Uses `pytubefix` by default, and automatically switches to `yt-dlp` when `youtube.com_cookies.txt` exists.
+- 🍀 Friendly error messages for common YouTube blocking cases.
 
-[Features]  
+## What's New in v2.0.0
 
-- Support 4K/8K video download
-- Support proxies
-- Beautiful console output  
-
-## 1. Dependencies
-1. in terminal
-    ```sh
-    brew install ffmpeg
-    ```
-2. in python code
-    ```python
-    pytubefix
-    rich
-    ffmpeg-python
-    ```
-
-## 2. Installation
+- Added `yt-dlp` backend for logged-in cookie downloads.
+- Fixed recent YouTube bot / `Sign in to confirm you're not a bot` failures.
+- Fixed `The page needs to be reloaded` by forcing the YouTube client:
 
 ```sh
-pip install -r requirements.txt
+youtube:player_client=default,-tv_downgraded,web_embedded
 ```
 
-## 3. Run
+- Added Node.js JS challenge solving for yt-dlp.
+- Added MP3 download option.
 
-1. in python
-    ```
-    python main.py
-    ```
+## Requirements
 
-2. in jupyter
-    ```
-    jupyter notebook
-    ```
+- Python 3.12+
+- ffmpeg
+- Node.js 22+ in `PATH`
+- Python packages in `requirements.txt`
 
-## 4. Known Issues
-1. Download failed. 
-    1. Rerun this code
-    2. Try changing the backend proxy and IP
-    
-2. Download 8K video, need to provide, [see this](https://pytubefix.readthedocs.io/en/latest/user/po_token.html).
-    1. `YouTube(url_8k, use_po_token=True)`
-    2. poToken
-    3. visitorData  
+Install ffmpeg:
 
+```sh
+# macOS
+brew install ffmpeg
 
-## 5. GPL3 license
+# Windows
+# Install ffmpeg and make sure ffmpeg.exe is in PATH.
+```
 
-This code is only for learning.  
-Please **DO NOT** use it commercially.   
-If there are any adverse consequences, it has nothing to do with me.
+Check Node.js:
 
-Enjoy it 😊
+```sh
+node --version
+```
 
+Node.js is required because yt-dlp uses it to solve YouTube JS challenges.
 
+## Installation
 
+### uv
 
+```sh
+uv venv --python 3.12
+uv pip install -r requirements.txt
+uv run python main.py
+```
 
+### pip
 
+```sh
+python -m pip install -r requirements.txt
+python main.py
+```
 
+## Usage
 
+Run:
 
+```sh
+python main.py
+```
 
+Paste a YouTube URL.
+
+If `youtube.com_cookies.txt` exists in the project root, the script uses `yt-dlp` and shows:
+
+- available video resolutions;
+- one `MP3` option for best audio.
+
+Choose the number you want to download.
+
+Output files are saved to:
+
+```text
+output/
+```
+
+## Proxy
+
+Edit `PROXY` in `main.py`:
+
+```python
+PROXY = 'http://127.0.0.1:7890'
+```
+
+The script also sets:
+
+```python
+HTTP_PROXY
+HTTPS_PROXY
+```
+
+This matters because pytubefix BotGuard and yt-dlp helper requests may not use Python's proxy dict alone.
+
+## Cookies
+
+If YouTube shows:
+
+```text
+Sign in to confirm you're not a bot
+```
+
+export cookies from a browser where the video can play.
+
+Recommended extension:
+
+- Chrome: Get cookies.txt LOCALLY
+- Edge: Get cookies.txt LOCALLY
+
+Steps:
+
+1. Open `https://www.youtube.com`.
+2. Log in with an account that can play the target video.
+3. Confirm the avatar appears at the top-right.
+4. Export cookies in Netscape format.
+5. Save the file as:
+
+```text
+youtube.com_cookies.txt
+```
+
+Equivalent yt-dlp command:
+
+```sh
+yt-dlp --cookies youtube.com_cookies.txt --proxy http://127.0.0.1:7890 --js-runtimes node --extractor-args "youtube:player_client=default,-tv_downgraded,web_embedded" URL
+```
+
+Cookie file should contain entries like:
+
+```text
+.youtube.com    TRUE    /    FALSE    1799468408    LOGIN_INFO    ...
+.youtube.com    TRUE    /    TRUE     1788050411    SAPISID       ...
+```
+
+## Important Notes
+
+- Do not commit `youtube.com_cookies.txt`.
+- Cookies are account session credentials. Keep them private.
+- Avoid using your main Google account on dirty public VPN/proxy IPs.
+- If one account cannot play a video in browser, its cookie cannot download that video.
+- Cookies may expire or be invalidated; re-export when failures return.
+- Public VPN / shared proxy IPs may still be blocked by YouTube.
+- Do not repeatedly retry at high frequency.
+
+## Troubleshooting
+
+### `The page needs to be reloaded`
+
+Usually caused by YouTube's logged-in client behavior. v2.0.0 forces:
+
+```text
+default,-tv_downgraded,web_embedded
+```
+
+If it still happens:
+
+```sh
+python -m pip install -U "yt-dlp[default]"
+node --version
+```
+
+Then refresh the video in browser and export a fresh cookie file.
+
+### `Video unavailable`
+
+The cookie account cannot access the video, or the video is blocked in the current region.
+
+Open the video in browser with the same account and proxy. If browser cannot play it, the script cannot download it.
+
+### `Sign in to confirm you're not a bot`
+
+Your proxy/IP is blocked or the cookie is missing/invalid.
+
+Use a fresh logged-in cookie file, or change the proxy exit IP.
+
+### `n challenge solving failed`
+
+Install the default yt-dlp dependency group and make sure Node.js is available:
+
+```sh
+python -m pip install -U "yt-dlp[default]"
+node --version
+```
+
+## License
+
+GPL-3.0.
+
+This project is for learning and personal use. Please respect YouTube's terms and copyright rules.
